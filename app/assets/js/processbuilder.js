@@ -702,7 +702,8 @@ class ProcessBuilder {
         const patchState = new PatchStateStore(this.commonDir, marker.loader, this.server.rawServer.id)
 
         const output = (line, stream) => {
-            const color = stream === 'stdout' ? '\x1b[35m[Forge Installer]\x1b[0m' : '\x1b[31m[Forge Installer]\x1b[0m'
+            const label = `[${loader} Installer]`
+            const color = stream === 'stdout' ? `\x1b[35m${label}\x1b[0m` : `\x1b[31m${label}\x1b[0m`
             line.trim().split('\n').forEach(x => console.log(`${color} ${x}`))
         }
 
