@@ -108,7 +108,7 @@ function setBackgroundAndWait(imageUrl) {
 async function showMainUI(data) {
     if (!isDev) {
         loggerAutoUpdater.info('Initializing..')
-        ipcRenderer.send('autoUpdateAction', 'initAutoUpdater', ConfigManager.getAllowPrerelease())
+        ipcRenderer.send('autoUpdateAction', 'initAutoUpdater')
     }
     try {
         // Clear the server list and build status from the local storage to prevent any issues and abuse
