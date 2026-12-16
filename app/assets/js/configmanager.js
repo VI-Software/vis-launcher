@@ -127,7 +127,6 @@ const DEFAULT_CONFIG = {
             guestModeEnabled: true,
             modStoreEnabled: true,
             channel: null, // Will be inferred from app version if null
-            channelChanged: false
         },
         modStore: {
             disableWarning: false
@@ -855,25 +854,6 @@ exports.setLaunchDetached = function(launchDetached){
 // Launcher Settings
 
 /**
- * Check if the launcher should download prerelease versions.
- * 
- * @param {boolean} def Optional. If true, the default value will be returned.
- * @returns {boolean} Whether or not the launcher should download prerelease versions.
- */
-exports.getAllowPrerelease = function(def = false){
-    return !def ? config.settings.launcher.allowPrerelease : DEFAULT_CONFIG.settings.launcher.allowPrerelease
-}
-
-/**
- * Change the status of Whether or not the launcher should download prerelease versions.
- * 
- * @param {boolean} launchDetached Whether or not the launcher should download prerelease versions.
- */
-exports.setAllowPrerelease = function(allowPrerelease){
-    config.settings.launcher.allowPrerelease = allowPrerelease
-}
-
-/**
  * Check whether the user previously accepted the legal notices.
  * @returns {boolean} True if accepted, false otherwise.
  */
@@ -1022,22 +1002,6 @@ exports.getChannel = function(def = false){
  */
 exports.setChannel = function(channel){
     config.settings.launcher.channel = channel
-    config.settings.launcher.channelChanged = true
-}
-
-/**
- * Check if the channel was recently changed and reset the flag.
- * Used to determine if allowDowngrade should be enabled.
- * 
- * @returns {boolean} True if channel was changed since last check.
- */
-exports.wasChannelChanged = function(){
-    const changed = config.settings.launcher.channelChanged || false
-    if (changed) {
-        config.settings.launcher.channelChanged = false
-        exports.save()
-    }
-    return changed
 }
 
 /**
