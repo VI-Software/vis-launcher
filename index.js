@@ -702,9 +702,7 @@ function createMenu() {
             }, {
                 label: 'Quit VI Software Launcher',
                 accelerator: 'Command+Q',
-                click: () => {
-                    app.quit()
-                }
+                click: quitApp
             }]
         }
 
@@ -747,7 +745,21 @@ function createMenu() {
         // Assign it to the application
         Menu.setApplicationMenu(menuObject)
 
+    } else if (process.platform === 'linux') {
+        Menu.setApplicationMenu(Menu.buildFromTemplate([{
+            label: 'File',
+            submenu: [{
+                label: 'Quit VI Software Launcher',
+                accelerator: 'Ctrl+Q',
+                click: quitApp
+            }]
+        }]))
     }
+}
+
+function quitApp() {
+    app.isQuitting = true
+    app.quit()
 }
 
 
