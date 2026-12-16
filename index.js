@@ -44,24 +44,35 @@ let isExitingThroughTray = false
 let discordClient = null
 let discordActivity = null
 
-// Setup auto updater.
-function initAutoUpdater(event, data) {
-
-    if (data) {
-        autoUpdater.allowPrerelease = true
-    } else {
-        // Defaults to true if application version contains prerelease components (e.g. 0.12.1-alpha.1)
-        // autoUpdater.allowPrerelease = true
+// Without a channel, electron-updater's GitHubProvider only sees releases
+// with the installed version's own prerelease tag.
+function installedUpdateChannel() {
+    const preRelComp = semver.prerelease(app.getVersion())
+    if (preRelComp != null && preRelComp.length > 0) {
+        const tag = String(preRelComp[0]).toLowerCase()
+        if (tag.includes('canary')) return 'canary'
+        if (tag.includes('nightly')) return 'nightly'
     }
+    return null
+}
 
-    // Set the update channel from config
-    autoUpdater.channel = ConfigManager.getChannel()
+function applyUpdateChannelConfiguration() {
+    const selected = ConfigManager.getChannel() // 'canary' | 'nightly' | null (stable)
+    // An imported 'latest' channel means stable.
+    const prereleaseSelected = selected === 'canary' || selected === 'nightly'
+
+    autoUpdater.allowPrerelease = prereleaseSelected
+    autoUpdater.channel = prereleaseSelected ? selected : 'latest'
+
+    // The channel setter forces allowDowngrade to true, so decide it afterwards.
+    autoUpdater.allowDowngrade = installedUpdateChannel() !== (prereleaseSelected ? selected : null)
 
     if (isDev) {
         autoUpdater.autoInstallOnAppQuit = false
         autoUpdater.updateConfigPath = path.join(__dirname, 'dev-app-update.yml')
     }
     if (process.platform === 'darwin') {
+        // DMG builds cannot be updated in place.
         autoUpdater.autoDownload = false
     }
 
@@ -74,8 +85,13 @@ function initAutoUpdater(event, data) {
     if (process.platform === 'win32') {
         autoUpdater.installerOptions = {
             perMachine: false,  // Force per-user installation, to skip that prompt
+            args: ['/S']
         }
     }
+}
+
+function initAutoUpdater(event) {
+    applyUpdateChannelConfiguration()
 
     autoUpdater.on('update-available', (info) => {
         event.sender.send('autoUpdateNotification', 'update-available', info)
@@ -97,36 +113,16 @@ function initAutoUpdater(event, data) {
     })
 }
 
-// Configure auto-updater specifically for the splash flow. This forwards
-// autoUpdater events to the splash renderer and triggers a check immediately.
-function configureAutoUpdaterForSplash(allowPrerelease = false) {
+// Forward autoUpdater events to the splash renderer and run the update check
+// that blocks the boot.
+let splashUpdateListenersAttached = false
+function configureAutoUpdaterForSplash() {
     try {
-        autoUpdater.allowPrerelease = !!allowPrerelease
+        applyUpdateChannelConfiguration()
 
-        // Set the update channel from config
-        autoUpdater.channel = ConfigManager.getChannel()
-
-        // Allow downgrade if user just switched channels (e.g., canary -> stable)
-        // This enables users to move to a lower version when changing to a more stable channel
-        autoUpdater.allowDowngrade = ConfigManager.wasChannelChanged()
-
-        if (isDev) {
-            autoUpdater.autoInstallOnAppQuit = false
-            autoUpdater.updateConfigPath = path.join(__dirname, 'dev-app-update.yml')
-        }
-
-        autoUpdater.requestHeaders = {
-            'User-Agent': 'VI-Software-Launcher/' + pjson.version
-        }
-        autoUpdater.timeout = 180000 // 3 min timeout
-
-        // Hide installer prompts on Windows
-        if (process.platform === 'win32') {
-            autoUpdater.installerOptions = {
-                perMachine: false,  // Force per-user installation, no prompt
-                args: ['/S']  // Silent install - no UI shown during update
-            }
-        }
+        // Re-applying the channel configuration is harmless; stacking listeners is not.
+        if (splashUpdateListenersAttached) return
+        splashUpdateListenersAttached = true
 
         autoUpdater.on('checking-for-update', () => {
             try { if (splashWin && splashWin.webContents) splashWin.webContents.send('autoUpdateNotification', 'checking-for-update') } catch { void 0 }
@@ -160,8 +156,8 @@ function configureAutoUpdaterForSplash(allowPrerelease = false) {
                 if (splashWin && splashWin.webContents) splashWin.webContents.send('autoUpdateNotification', 'update-downloaded', info)
                 if (splashWin && splashWin.webContents) splashWin.webContents.send('splash-message', 'Installing update...')
             } catch { void 0 }
-            // Mandatory install when running a production build. In dev we don't auto-install.
-            if (!isDev) {
+            // On macOS the user installs the downloaded DMG manually.
+            if (!isDev && process.platform !== 'darwin') {
                 // Install immediately and restart automatically
                 setTimeout(() => {
                     try { autoUpdater.quitAndInstall() } catch (err) { console.error('Failed to quit and install update', err) }
@@ -182,7 +178,7 @@ ipcMain.on('autoUpdateAction', (event, arg, data) => {
     switch (arg) {
         case 'initAutoUpdater':
             console.log('Initializing auto updater.')
-            initAutoUpdater(event, data)
+            initAutoUpdater(event)
             event.sender.send('autoUpdateNotification', 'ready')
             break
         case 'checkForUpdate':
@@ -190,18 +186,6 @@ ipcMain.on('autoUpdateAction', (event, arg, data) => {
                 .catch(err => {
                     event.sender.send('autoUpdateNotification', 'realerror', err)
                 })
-            break
-        case 'allowPrereleaseChange':
-            if (!data) {
-                const preRelComp = semver.prerelease(app.getVersion())
-                if (preRelComp != null && preRelComp.length > 0) {
-                    autoUpdater.allowPrerelease = true
-                } else {
-                    autoUpdater.allowPrerelease = data
-                }
-            } else {
-                autoUpdater.allowPrerelease = data
-            }
             break
         case 'installUpdateNow':
             autoUpdater.quitAndInstall()
@@ -981,7 +965,7 @@ if (!gotTheLock) {
         try {
             createSplashWindow()
             // Start auto-update check for splash UI immediately
-            try { configureAutoUpdaterForSplash(true) } catch { void 0 }
+            try { configureAutoUpdaterForSplash() } catch { void 0 }
             // When preloader signals distributionIndexDone, close splash and continue
             ipcMain.once('distributionIndexDone', async (evt, res) => {
                 // Ensure the splash is visible for at least 2.5 seconds to avoid flicker
@@ -1007,7 +991,15 @@ if (!gotTheLock) {
                         }
                         const onNotAvailable = () => { if (resolved) return; resolved = true; cleanup(); resolve({ status: 'no-update' }) }
                         const onDownloaded = (info) => { if (resolved) return; resolved = true; cleanup(); resolve({ status: 'downloaded', info }) }
-                        const onUpdateAvailable = (info) => { hadUpdate = true }
+                        const onUpdateAvailable = (info) => {
+                            hadUpdate = true
+                            // autoDownload is off on macOS, so update-downloaded never fires.
+                            if (process.platform === 'darwin' && !resolved) {
+                                resolved = true
+                                cleanup()
+                                resolve({ status: 'no-update' })
+                            }
+                        }
                         const onError = (err) => { if (resolved) return; resolved = true; cleanup(); resolve({ status: 'error', error: err, hadUpdate }) }
 
                         autoUpdater.once('update-not-available', onNotAvailable)
@@ -1040,14 +1032,15 @@ if (!gotTheLock) {
                                 splashWin.webContents.send('splash-message', 'Applying update...')
                             }
                         } catch { void 0 }
-                        // In production, quit and install immediately to apply the update.
-                        try {
-                            autoUpdater.quitAndInstall()
-                            return
-                        } catch (err) {
-                            console.error('Failed to quit and install update', err)
-                            // Quitting failed?
-                            // Fallthrough to continue startup
+                        // On macOS the DMG is installed manually.
+                        if (process.platform !== 'darwin') {
+                            try {
+                                autoUpdater.quitAndInstall()
+                                return
+                            } catch (err) {
+                                console.error('Failed to quit and install update', err)
+                                // Fallthrough to continue startup
+                            }
                         }
                     } else if (updateResult.status === 'error') {
                         console.error('Auto-update failed during check/download:', updateResult.error)
