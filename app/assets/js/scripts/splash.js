@@ -19,39 +19,33 @@
     Website: https://visoftware.dev
 */
 
-
 const { ipcRenderer } = require('electron')
 
-document.addEventListener('readystatechange', () => {
-    if (document.readyState !== 'interactive' && document.readyState !== 'complete') return
+const progress = document.getElementById('splashProgress')
+const text = document.getElementById('splashProgressText')
 
-    const fill = document.getElementById('splashProgressFill')
-    const text = document.getElementById('splashProgressText')
+function setProgress(pct, message) {
+    const value = Math.max(0, Math.min(100, pct))
+    if (progress) progress.setAttribute('aria-valuenow', String(value))
+    if (!text) return
+    if (message) text.textContent = message
+    else if (value >= 100) text.textContent = 'Slowly but surely'
+}
 
-    function setProgress(pct, message) {
-        pct = Math.max(0, Math.min(100, pct))
-        if (fill) fill.style.width = pct + '%'
-        if (text) {
-            if (message) text.textContent = message
-            else if (pct >= 100) text.textContent = 'Slowly but surely'
-        }
-    }
+ipcRenderer.on('splash-progress', (_ev, payload) => {
+    if (!payload) return
+    const pct = typeof payload.percent === 'number' ? payload.percent : 0
+    setProgress(pct, payload.message || 'Please wait')
+})
 
-    ipcRenderer.on('splash-progress', (_ev, payload) => {
-        if (!payload) return
-        const pct = typeof payload.percent === 'number' ? payload.percent : 0
-        setProgress(pct, payload.message || 'Please wait')
-    })
+ipcRenderer.on('splash-message', (_ev, message) => {
+    if (message && text) text.textContent = message
+})
 
-    ipcRenderer.on('splash-message', (_ev, message) => {
-        if (!message) return
-        if (text) text.textContent = message
-    })
-    ipcRenderer.on('splash-done', () => setProgress(100, 'Almost there') )
-    
-    ipcRenderer.on('splash-optimize-display', () => {
-        setProgress(50, 'Finalizing setup...')
-    })
+ipcRenderer.on('splash-done', () => setProgress(100, 'Almost there'))
+
+ipcRenderer.on('splash-optimize-display', () => {
+    setProgress(50, 'Finalizing setup...')
 })
 
 function createBgTiles() {
@@ -62,63 +56,58 @@ function createBgTiles() {
     const imgs = []
     for (let i = 0; i <= 11; i++) imgs.push(basePath + i + '.jpg')
 
-    const tilesContainer = document.createElement('div')
-    tilesContainer.className = 'splashTilesContainer'
+    const tileSize = 180
+    const tileGap = 2
+    const patternSize = 4
+    const tileStep = tileSize + tileGap
+    const pattern = []
 
-    // We need enough tiles to fill the screen + extra for seamless loop
-    // Calculate how many tiles we need (8 columns x however many rows to fill screen + buffer)
-    const tileSize = 180 // must match CSS
-    const cols = 8
-    const rows = Math.ceil(window.innerHeight / tileSize) + 8
-
-    const totalTiles = cols * rows
-    const tilesNeeded = []
-    const grid = []
-
-    for (let r = 0; r < rows; r++) {
-        grid[r] = []
-        for (let c = 0; c < cols; c++) {
+    for (let r = 0; r < patternSize; r++) {
+        pattern[r] = []
+        for (let c = 0; c < patternSize; c++) {
             let available = imgs.slice()
-            // Exclude the image from the left neighbor and above neighbor
             if (c > 0) {
-                const leftImg = grid[r][c - 1]
+                const leftImg = pattern[r][c - 1]
                 available = available.filter(img => img !== leftImg)
             }
-
             if (r > 0) {
-                const aboveImg = grid[r - 1][c]
+                const aboveImg = pattern[r - 1][c]
                 available = available.filter(img => img !== aboveImg)
             }
-    
-            const selected = available[Math.floor(Math.random() * available.length)]
-            grid[r][c] = selected
-            tilesNeeded.push(selected)
+            pattern[r][c] = available[Math.floor(Math.random() * available.length)]
         }
     }
 
-    tilesNeeded.forEach((imgPath) => {
-        const tile = document.createElement('div')
-        tile.className = 'splashTile'
-        
-        const img = document.createElement('img')
-        img.src = imgPath
-        img.alt = ''
-        
-        tile.appendChild(img)
-        tilesContainer.appendChild(tile)
-    })
+    const cols = Math.ceil(window.innerWidth / tileStep) + patternSize + 2
+    const rows = Math.ceil(window.innerHeight / tileStep) + patternSize + 2
+    const tilesContainer = document.createElement('div')
+    tilesContainer.className = 'splashTilesContainer'
+    tilesContainer.style.gridTemplateColumns = `repeat(${cols}, ${tileSize}px)`
+    tilesContainer.style.gridAutoRows = `${tileSize}px`
+    tilesContainer.style.gap = `${tileGap}px`
+    tilesContainer.style.left = `-${tileSize}px`
+    tilesContainer.style.top = `-${tileSize}px`
+    const drift = patternSize * tileStep
+    tilesContainer.style.setProperty('--splash-drift-x', `-${drift}px`)
+    tilesContainer.style.setProperty('--splash-drift-y', `-${drift}px`)
+
+    for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+            const tile = document.createElement('div')
+            tile.className = 'splashTile'
+            const img = document.createElement('img')
+            img.src = pattern[r % patternSize][c % patternSize]
+            img.alt = ''
+            img.decoding = 'async'
+            tile.appendChild(img)
+            tilesContainer.appendChild(tile)
+        }
+    }
 
     container.appendChild(tilesContainer)
-
     const dim = document.createElement('div')
     dim.className = 'splashTilesDim'
     container.appendChild(dim)
-}
-
-if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', createBgTiles)
-} else {
-    createBgTiles()
 }
 
 // Christmas Snowflakes for Splash Screen (December only, not toggleable)
@@ -156,6 +145,15 @@ function initChristmasSnowflakes() {
     
     window.addEventListener('beforeunload', () => clearInterval(interval))
 }
+
+const avatar = document.getElementById('splashAvatar')
+if (avatar) {
+    avatar.addEventListener('error', () => {
+        avatar.src = 'assets/images/vis-icon.png'
+    }, { once: true })
+}
+
+createBgTiles()
 
 if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', initChristmasSnowflakes)

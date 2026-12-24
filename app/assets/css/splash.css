@@ -30,209 +30,219 @@
     src: url('../fonts/Sen-Medium.ttf');
 }
 
-@font-face {
-    font-family: 'Asap';
-    src: url('../fonts/Asap-Regular.ttf');
-}
-
 html, body {
+  width: 100%;
+  height: 100%;
   overflow: hidden;
-  background: #000;
-  font-family: 'Sen', sans-serif;
+  background: #050505;
+  font-family: 'Sen', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   margin: 0;
   padding: 0;
   user-select: none;
   -webkit-user-select: none;
   cursor: default;
+  -webkit-font-smoothing: antialiased;
 }
 
 #splashRoot {
-  height: 100vh;
-  width: 100vw;
+  position: fixed;
+  inset: 0;
   display: flex;
   justify-content: center;
   align-items: center;
-  background: rgba(0, 0, 0, 0.3);
   overflow: hidden;
-  position: fixed;
-  top: 0;
-  left: 0;
-  margin: 0;
-  padding: 0;
+  background: #050505;
+  isolation: isolate;
 }
 
 #splashBgTiles {
   position: absolute;
   inset: 0;
-  display: block;
-  pointer-events: none;
   z-index: 0;
   overflow: hidden;
-  width: 100%;
-  height: 100%;
-  background: #000;
+  pointer-events: none;
+  background: #050505;
 }
 
 .splashTilesContainer {
   position: absolute;
   display: grid;
-  grid-template-columns: repeat(8, 180px);
-  grid-auto-rows: 180px;
   gap: 2px;
-  background: #000;
-  animation: infiniteScroll 60s linear infinite;
+  background: #050505;
+  filter: blur(7px) saturate(0.65) brightness(0.62);
+  animation: splashDrift 60s linear infinite;
   will-change: transform;
-  left: -180px;
-  top: -180px;
-}
-
-@keyframes infiniteScroll {
-  0% {
-    transform: translate3d(0, 0, 0);
-  }
-  100% {
-    transform: translate3d(-364px, -364px, 0);
-  }
 }
 
 .splashTile {
   width: 180px;
   height: 180px;
   overflow: hidden;
-  background: #000;
-  position: relative;
+  background: #111;
 }
 
 .splashTile img {
+  display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
   object-position: center;
-  display: block;
 }
 
 .splashTilesDim {
   position: absolute;
   inset: 0;
-  background: rgba(0,0,0,0.35);
   z-index: 1;
   pointer-events: none;
+  background:
+    radial-gradient(circle at center, rgba(0, 0, 0, 0.12) 0%, rgba(0, 0, 0, 0.58) 100%),
+    rgba(0, 0, 0, 0.28);
 }
 
-.splashCard {
-  width: 560px;
-  max-width: calc(100% - 48px);
-  padding: 36px 30px;
-  background: linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));
-  border: 1px solid rgba(255,255,255,0.04);
-  border-radius: 14px;
+.splashContent {
+  position: relative;
+  z-index: 2;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 20px;
-  box-shadow: 0 16px 60px rgba(0,0,0,0.6);
-  position: relative;
-  z-index: 2;
-  user-select: none;
+  gap: 22px;
+  padding: 0 24px 28px;
+  transform: translateY(-10px);
   pointer-events: none;
 }
 
 .splashLogoWrap {
   position: relative;
-  width: 140px;
-  height: 140px;
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   justify-content: center;
-  border-radius: 999px;
-  padding: 8px;
+  width: 108px;
+  height: 108px;
+  border-radius: 50%;
   background: transparent;
 }
 
-.splashLogoWrap::before {
+.splashLogoWrap::after {
   content: '';
   position: absolute;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  width: 220px;
-  height: 220px;
+  inset: -8px;
   border-radius: 50%;
   pointer-events: none;
-  background: transparent;
-  filter: none;
-  mix-blend-mode: normal;
-  z-index: 0;
+  border: 2px solid rgba(255, 255, 255, 0.16);
+  border-top-color: #fff;
+  border-right-color: rgba(255, 255, 255, 0.65);
+  animation: splashSpin 1.6s linear infinite;
 }
 
 #splashLogo {
-  position: relative;
-  z-index: 1;
+  width: 88px;
+  height: 88px;
+  object-fit: contain;
+  border-radius: 50%;
+  filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.45));
 }
 
-#splashLogo {
-  max-width: 100%;
-  max-height: 100%;
-  filter: drop-shadow(0 8px 18px rgba(0,0,0,0.6));
+.splashVisuallyHidden {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
 }
 
-#splashTitle {
-  font-family: 'Sen Medium', 'Sen', sans-serif;
-  color: var(--color-text);
-  font-size: 30px;
+.splashStatus {
+  min-height: 28px;
   margin: 0;
-  letter-spacing: 0.6px;
-  text-transform: none;
-  user-select: none;
+  color: #f4f4f4;
+  font-family: 'Sen Medium', 'Sen', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  font-size: 20px;
+  font-weight: 400;
+  line-height: 1.4;
+  letter-spacing: 0.1px;
+  text-align: center;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.8);
 }
 
-#splashProgressWrap {
-  width: 100%;
+.splashAccount {
+  position: absolute;
+  z-index: 3;
+  bottom: 38px;
+  left: 50%;
   display: flex;
-  flex-direction: column;
-  gap: 8px;
   align-items: center;
+  gap: 10px;
+  max-width: calc(100% - 48px);
+  transform: translateX(-50%);
+  color: rgba(255, 255, 255, 0.68);
+  font-size: 14px;
+  line-height: 1;
+  pointer-events: none;
 }
 
-#splashProgressBar {
-  width: 100%;
-  height: 10px;
-  background: rgba(255,255,255,0.06);
-  border-radius: 999px;
+.splashAccount img {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  object-fit: cover;
+  border-radius: 4px;
+  background: #222;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+}
+
+#splashUsername {
   overflow: hidden;
-  border: 1px solid rgba(255,255,255,0.03);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.8);
 }
 
-#splashProgressFill {
-  width: 10%;
-  height: 100%;
-  background: #8a2be2;
-  box-shadow: 0 8px 26px rgba(138,43,226,0.5);
-  transition: width 520ms cubic-bezier(.22,.88,.2,1);
+@keyframes splashDrift {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(var(--splash-drift-x), var(--splash-drift-y), 0);
+  }
 }
 
-#splashProgressText {
-  font-size: 13px;
-  color: var(--color-text-secondary);
-  user-select: none;
+@keyframes splashSpin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
-.splashPulse {
-  animation: splashPulseAnim 2.2s infinite ease-in-out;
-}
-@keyframes splashPulseAnim {
-  0% { transform: scale(1); opacity: 1; }
-  50% { transform: scale(1.01); opacity: 0.92; }
-  100% { transform: scale(1); opacity: 1; }
+@media (max-width: 520px), (max-height: 360px) {
+  .splashContent {
+    gap: 18px;
+  }
+
+  .splashLogoWrap {
+    width: 88px;
+    height: 88px;
+  }
+
+  #splashLogo {
+    width: 72px;
+    height: 72px;
+  }
+
+  .splashStatus {
+    font-size: 17px;
+  }
+
+  .splashAccount {
+    bottom: 24px;
+  }
 }
 
-@media (max-width: 520px) {
-  .splashCard { padding: 20px; }
-  #splashTitle { font-size: 20px; }
+@media (prefers-reduced-motion: reduce) {
+  .splashTilesContainer,
+  .splashLogoWrap::after {
+    animation: none;
+  }
 }
-
-@media (max-width: 640px) {
-  #splashBgTiles { grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); grid-auto-rows: 86px; padding: 20px; opacity: 0.14 }
-}
-
-

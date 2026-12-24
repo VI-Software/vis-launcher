@@ -446,7 +446,7 @@ exports.removeAuthAccount = function(uuid){
  * @returns {Object} The selected authenticated account.
  */
 exports.getSelectedAccount = function(){
-    return config.authenticationDatabase[config.selectedAccount]
+    return config?.authenticationDatabase?.[config?.selectedAccount]
 }
 
 /**

@@ -19,7 +19,7 @@
     GitHub:  https://github.com/VI-Software
     Website: https://visoftware.dev
 -->
-    
+
 <!DOCTYPE html>
 <html lang="en">
 
@@ -27,7 +27,6 @@
   <meta charset="utf-8" />
   <meta http-equiv="X-UA-Compatible" content="IE=edge" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <link rel="stylesheet" href="assets/css/launcher.css">
   <link rel="stylesheet" href="assets/css/splash.css">
   <link rel="stylesheet" href="assets/css/snowflakes.css">
 </head>
@@ -36,18 +35,24 @@
   <div id="splashRoot">
     <div id="splashBgTiles" aria-hidden="true"></div>
 
-    <div class="splashCard" role="dialog" aria-label="splash screen">
-      <div class="splashLogoWrap">
-        <img id="splashLogo" src="assets/images/logo-icon.png" alt="VI Software Logo" />
+    <main class="splashContent" aria-label="VI Software Launcher">
+      <div id="splashProgress" class="splashLogoWrap" role="progressbar" aria-label="Startup progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+        <img id="splashLogo" src="assets/images/vis-icon.png" alt="" />
       </div>
-      <h1 id="splashTitle">Starting VI Software Launcher</h1>
-      <div id="splashProgressWrap">
-        <div id="splashProgressBar">
-          <div id="splashProgressFill" aria-hidden="true"></div>
-        </div>
-        <div id="splashProgressText">Please wait</div>
-      </div>
+      <h1 id="splashTitle" class="splashVisuallyHidden">VI Software Launcher</h1>
+      <p id="splashProgressText" class="splashStatus" role="status" aria-live="polite">Waiting for network...</p>
+    </main>
+
+    <% if (splashAccount) { %>
+    <div id="splashAccount" class="splashAccount">
+      <% if (splashAccount.uuid) { %>
+      <img id="splashAvatar" src="https://skins.visoftware.dev/2d/skin/<%= encodeURIComponent(splashAccount.uuid) %>/head?scale=5" alt="" />
+      <% } else { %>
+      <img id="splashAvatar" src="assets/images/vis-icon.png" alt="" />
+      <% } %>
+      <span id="splashUsername"><%= splashAccount.displayName %></span>
     </div>
+    <% } %>
   </div>
   <script src="assets/js/scripts/splash.js"></script>
 </body>

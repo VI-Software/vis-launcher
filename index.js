@@ -583,6 +583,12 @@ function createWindow() {
 }
 
 function createSplashWindow() {
+    const selectedAccount = ConfigManager.isLoaded() ? ConfigManager.getSelectedAccount() : null
+    ejse.data('splashAccount', selectedAccount && selectedAccount.displayName ? {
+        displayName: selectedAccount.displayName,
+        uuid: selectedAccount.uuid
+    } : null)
+
     splashWin = new BrowserWindow({
         width: 640,
         height: 420,
@@ -591,7 +597,10 @@ function createSplashWindow() {
         alwaysOnTop: true,
         modal: false,
         show: false,
-        type: 'splash',
+        backgroundColor: '#000',
+        icon: getPlatformIcon('vis-icon'),
+        title: 'VI Software Launcher',
+        ...(process.platform === 'win32' ? { type: 'splash' } : {}),
         webPreferences: {
             preload: path.join(__dirname, 'app', 'assets', 'js', 'preloader.js'),
             nodeIntegration: true,
