@@ -36,11 +36,16 @@
     <div id="splashBgTiles" aria-hidden="true"></div>
 
     <main class="splashContent" aria-label="VI Software Launcher">
-      <div id="splashProgress" class="splashLogoWrap" role="progressbar" aria-label="Startup progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+      <div class="splashLogoWrap" aria-hidden="true">
         <img id="splashLogo" src="assets/images/vis-icon.png" alt="" />
       </div>
       <h1 id="splashTitle" class="splashVisuallyHidden">VI Software Launcher</h1>
-      <p id="splashProgressText" class="splashStatus" role="status" aria-live="polite">Waiting for network...</p>
+      <p id="splashProgressText" class="splashStatus" role="status" aria-live="polite">Starting launcher...</p>
+      <section id="splashError" class="splashError" role="alert" hidden>
+        <h2 id="splashErrorTitle"></h2>
+        <p id="splashErrorMessage"></p>
+        <button id="splashErrorClose" type="button"></button>
+      </section>
     </main>
 
     <% if (splashAccount) { %>

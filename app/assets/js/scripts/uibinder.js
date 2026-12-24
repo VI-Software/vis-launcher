@@ -32,12 +32,18 @@ const { Type } = require('@visoftware/distribution-types')
 
 const AuthManager = require('./assets/js/authmanager')
 const ConfigManager = require('./assets/js/configmanager')
-const { DistroAPI } = require('./assets/js/distromanager')
+const { DistroAPI, setDistributionData } = require('./assets/js/distromanager')
 const { error } = require('console')
 const { API_BASE_URL } = require('./assets/js/apiconstants')
 
-let rscShouldLoad = false
-let fatalStartupError = false
+// Hidden Electron windows throttle requestAnimationFrame, stalling jQuery animation promises.
+$.fx.off = true
+
+let bootResult = null
+let distributionData = null
+let bootRequested = false
+let mainUIStarted = false
+let mainWindowReady = false
 
 
 // Mapping of each view to their container IDs.
@@ -122,7 +128,7 @@ async function showMainUI(data) {
 
     await prepareSettings(true)
     updateSelectedServer(data.getServerById(ConfigManager.getSelectedServer()))
-    refreshServerStatus()
+    await refreshServerStatus()
 
     try {
         const response = await fetch(API_BASE_URL + '/services/images/all')
@@ -169,7 +175,7 @@ async function showMainUI(data) {
                     resp = await fetch(bgUrl, { headers, cache: 'no-store' })
                 } catch (err) {
                     if (entry && entry.dataUrl) await setBackgroundAndWait(entry.dataUrl)
-                    else { await setBackgroundAndWait(bgUrl); showBGSWarning() }
+                    else { await setBackgroundAndWait(bgUrl); await showBGSWarning() }
                     resp = null
                 }
 
@@ -194,21 +200,21 @@ async function showMainUI(data) {
                         await setBackgroundAndWait(dataUrl)
                     } else {
                         if (entry && entry.dataUrl) await setBackgroundAndWait(entry.dataUrl)
-                        else { await setBackgroundAndWait(bgUrl); showBGSWarning() }
+                        else { await setBackgroundAndWait(bgUrl); await showBGSWarning() }
                     }
                 }
             }
         } catch (e) {
             console.error('Background cache error:', e)
             await setBackgroundAndWait(bgUrl)
-            showBGSWarning()
+            await showBGSWarning()
         }
     } catch (error) {
         // On any error, fallback to offline background
         console.error('Failed to fetch background image:', error)
         document.getElementById('frameBar').style.backgroundColor = 'rgba(0, 0, 0, 0.5)'
         await setBackgroundAndWait('assets/images/backgrounds/offline.jpg')
-        showBGSWarning()
+        await showBGSWarning()
     }
 
     $('#main').show()
@@ -218,7 +224,7 @@ async function showMainUI(data) {
     // If this is enabled in a development environment, we'll get ratelimited.
     // The relaunch frequency is usually far too high.
     if (!isDev && isLoggedIn) {
-        validateSelectedAccount()
+        await validateSelectedAccount()
     }
 
     if (ConfigManager.isFirstLaunch()) {
@@ -237,151 +243,85 @@ async function showMainUI(data) {
         }
     }
 
-    setTimeout(() => {
-        $('#loadingContainer').fadeOut(500, () => {
-            $('#loadSpinnerImage').removeClass('rotating')
-            // Mark body as loaded to show background image
-            document.body.classList.add('loaded')
-        })
-
-        // Continue with the rest of the logic
-        const checkver = true
-        continueMainUILogic(checkver)
-    }, 250)
+    document.body.classList.add('loaded')
+    const checkver = true
+    await continueMainUILogic(checkver)
 }
 
 
 
 
-function continueMainUILogic(checkver) {
-    const isLoggedIn = Object.keys(ConfigManager.getAuthAccounts()).length > 0
-
+async function continueMainUILogic(checkver) {
     // Performs various checks to verify the version status
     if(checkver==true){
-        checkVersionStatus()
-            .then(status => {
-                if(status.maintained==true){
-                    console.log('This version is officially maintained by VI Software')
-                    localStorage.setItem('buildstatus', 'maintained')
-                }else if(status.maintained==false && status.forceupdate==false){
-                    localStorage.setItem('buildstatus', 'notsupported')
-                }else{
-                    localStorage.setItem('buildstatus', 'forceupdate')
-                }
-            })
-            .catch(error => {
-                console.error('Couldn\'t verify the version status:', error)
-                showForceUpdate()
-            })
-    }
-    // If this is enabled in a development environment we'll get ratelimited.
-    // The relaunch frequency is usually far too high.
-    if (!isDev && isLoggedIn) {
-        validateSelectedAccount()
-    }
-    if (ConfigManager.isFirstLaunch()) {
-        currentView = VIEWS.welcome
-        $(VIEWS.welcome).fadeIn(1000)
-    } else {
-        if (isLoggedIn) {
-            currentView = VIEWS.landing
-            $(VIEWS.landing).fadeIn(1000)
-        } else {
-            loginOptionsCancelEnabled(false)
-            loginOptionsViewOnLoginSuccess = VIEWS.landing
-            loginOptionsViewOnLoginCancel = VIEWS.loginOptions
-            currentView = VIEWS.loginOptions
-            $(VIEWS.loginOptions).fadeIn(1000)
+        try {
+            const status = await checkVersionStatus()
+            if(status.maintained==true){
+                console.log('This version is officially maintained by VI Software')
+                localStorage.setItem('buildstatus', 'maintained')
+            }else if(status.maintained==false && status.forceupdate==false){
+                localStorage.setItem('buildstatus', 'notsupported')
+            }else{
+                localStorage.setItem('buildstatus', 'forceupdate')
+            }
+        } catch(error) {
+            console.error('Couldn\'t verify the version status:', error)
+            await showForceUpdate()
         }
     }
-
-    setTimeout(() => {
-        $('#loadingContainer').fadeOut(500, () => {
-            $('#loadSpinnerImage').removeClass('rotating')
-        })
-    }, 250)
-
     // Disable tabbing to the news container.
-    initNews().then(() => {
-        $('#newsContainer *').attr('tabindex', '-1')
-    })
+    await initNews()
+    $('#newsContainer *').attr('tabindex', '-1')
 }
 
-function showFatalStartupError() {
-    setTimeout(() => {
-        $('#loadingContainer').fadeOut(250, () => {
-            document.getElementById('overlayContainer').style.background = 'none'
-            setOverlayContent(
-                Lang.queryJS('uibinder.startup.fatalErrorTitle'),
-                Lang.queryJS('uibinder.startup.fatalErrorMessage'),
-                Lang.queryJS('uibinder.startup.closeButton')
-            )
-            setOverlayHandler(() => {
-                const window = remote.getCurrentWindow()
-                window.close()
-            })
-            toggleOverlay(true)
-        })
-    }, 750)
+function showStartupOverlay(title, message, button, handler) {
+    return new Promise(resolve => {
+        setTimeout(() => {
+            try {
+                document.getElementById('overlayContainer').style.background = 'none'
+                setOverlayContent(title, message, button)
+                setOverlayHandler(handler)
+                toggleOverlay(true)
+            } catch (error) {
+                console.error('Failed to show startup overlay:', error)
+            } finally {
+                resolve()
+            }
+        }, 750)
+    })
 }
 
 // Shows a screen forcing the user to close the launcher and update
 
 function showForceUpdate() {
-    setTimeout(() => {
-        $('#loadingContainer').fadeOut(250, () => {
-            document.getElementById('overlayContainer').style.background = 'none'
-            setOverlayContent(
-                Lang.queryJS('uibinder.forceupdate.forceupdateErrorTitle'),
-                Lang.queryJS('uibinder.forceupdate.forceupdateErrorMessage'),
-                Lang.queryJS('uibinder.forceupdate.closeButton')
-            )
-            setOverlayHandler(() => {
-                const window = remote.getCurrentWindow()
-                window.close()
-            })
-            toggleOverlay(true)
-        })
-    }, 750)
+    return showStartupOverlay(
+        Lang.queryJS('uibinder.forceupdate.forceupdateErrorTitle'),
+        Lang.queryJS('uibinder.forceupdate.forceupdateErrorMessage'),
+        Lang.queryJS('uibinder.forceupdate.closeButton'),
+        () => remote.getCurrentWindow().close()
+    )
 }
 
 // Show a notification telling the user to update the launcher as soon as possible, but with the option of ignoring the warning
 
 function showUnmantainedVersion() {
-    setTimeout(() => {
-        $('#loadingContainer').fadeOut(250, () => {
-            document.getElementById('overlayContainer').style.background = 'none'
-            setOverlayContent(
-                Lang.queryJS('uibinder.unmantained.unmantainedErrorTitle'),
-                Lang.queryJS('uibinder.unmantained.unmantainedErrorMessage'),
-                Lang.queryJS('uibinder.unmantained.ignoreButton')
-            )
-            setOverlayHandler(() => {
-                toggleOverlay(false)
-            })
-            toggleOverlay(true)
-        })
-    }, 750)
+    return showStartupOverlay(
+        Lang.queryJS('uibinder.unmantained.unmantainedErrorTitle'),
+        Lang.queryJS('uibinder.unmantained.unmantainedErrorMessage'),
+        Lang.queryJS('uibinder.unmantained.ignoreButton'),
+        () => toggleOverlay(false)
+    )
 }
 
 // Show a notification informing the user that it wasn't possible to connect to the main api, and as a result, the process cannot be continued
 
 function showAPIError() {
-    setTimeout(() => {
-        $('#loadingContainer').fadeOut(250, () => {
-            document.getElementById('overlayContainer').style.background = 'none'
-            setOverlayContent(
-                Lang.queryJS('uibinder.fatalapierror.fatalapierrorErrorTitle'),
-                Lang.queryJS('uibinder.fatalapierror.fatalapierrorErrorMessage'),
-                Lang.queryJS('uibinder.fatalapierror.closeButton')
-            )
-            setOverlayHandler(() => {
-                const window = remote.getCurrentWindow()
-                window.close()
-            })
-            toggleOverlay(true)
-        })
-    }, 750)
+    return showStartupOverlay(
+        Lang.queryJS('uibinder.fatalapierror.fatalapierrorErrorTitle'),
+        Lang.queryJS('uibinder.fatalapierror.fatalapierrorErrorMessage'),
+        Lang.queryJS('uibinder.fatalapierror.closeButton'),
+        () => remote.getCurrentWindow().close()
+    )
 }
 
 
@@ -430,20 +370,12 @@ function checkVersionStatus() {
     })
 }
 function showBGSWarning() {
-    setTimeout(() => {
-        $('#loadingContainer').fadeOut(250, () => {
-            document.getElementById('overlayContainer').style.background = 'none'
-            setOverlayContent(
-                Lang.queryJS('uibinder.bgservicewarning.bgservicewarningErrorTitle'),
-                Lang.queryJS('uibinder.bgservicewarning.bgservicewarningErrorMessage'),
-                Lang.queryJS('uibinder.bgservicewarning.ignoreButton')
-            )
-            setOverlayHandler(() => {
-                toggleOverlay(false)
-            })
-            toggleOverlay(true)
-        })
-    }, 750)
+    return showStartupOverlay(
+        Lang.queryJS('uibinder.bgservicewarning.bgservicewarningErrorTitle'),
+        Lang.queryJS('uibinder.bgservicewarning.bgservicewarningErrorMessage'),
+        Lang.queryJS('uibinder.bgservicewarning.ignoreButton'),
+        () => toggleOverlay(false)
+    )
 }
 
 
@@ -722,43 +654,60 @@ async function setSelectedAccount(uuid) {
     validateSelectedAccount()
 }
 
-// Synchronous Listener
-document.addEventListener('readystatechange', async () => {
+function notifyMainWindowReady() {
+    if (mainWindowReady) return
+    mainWindowReady = true
+    ipcRenderer.send('main-window-ready')
+}
 
-    if (document.readyState === 'interactive' || document.readyState === 'complete') {
-        if (rscShouldLoad) {
-            rscShouldLoad = false
-            if (!fatalStartupError) {
-                const data = await DistroAPI.getDistribution()
-                await showMainUI(data)
-            } else {
-                showFatalStartupError()
-            }
-        }
+async function initializeMainWindow() {
+    if (mainUIStarted || bootResult === null) return
+    if (document.readyState !== 'interactive' && document.readyState !== 'complete') return
+
+    mainUIStarted = true
+    if (!bootResult || !distributionData) {
+        ipcRenderer.send('main-window-boot-error', 'Distribution data unavailable')
+        return
     }
 
-}, false)
-
-// Actions that must be performed after the distribution index is downloaded.
-ipcRenderer.on('distributionIndexDone', async (event, res) => {
-    if (res) {
-        const data = await DistroAPI.getDistribution()
+    try {
+        const data = setDistributionData(distributionData)
         syncModConfigurations(data)
         ensureJavaSettings(data)
-        if (document.readyState === 'interactive' || document.readyState === 'complete') {
-            await showMainUI(data)
-        } else {
-            rscShouldLoad = true
-        }
-    } else {
-        fatalStartupError = true
-        if (document.readyState === 'interactive' || document.readyState === 'complete') {
-            showFatalStartupError()
-        } else {
-            rscShouldLoad = true
-        }
+        await showMainUI(data)
+        notifyMainWindowReady()
+    } catch (error) {
+        console.error('Failed to initialize main window:', error)
+        ipcRenderer.send('main-window-boot-error', error.message)
     }
+}
+
+function requestMainWindowBoot() {
+    if (bootRequested) return
+    if (document.readyState !== 'interactive' && document.readyState !== 'complete') return
+    bootRequested = true
+    ipcRenderer.send('main-window-boot-request')
+}
+
+document.addEventListener('readystatechange', () => {
+    if (document.readyState !== 'interactive' && document.readyState !== 'complete') return
+    requestMainWindowBoot()
+    initializeMainWindow()
+}, false)
+
+ipcRenderer.on('main-window-boot-result', (_event, res, data) => {
+    if (bootResult !== null) return
+    bootResult = !!res
+    distributionData = data || null
+    initializeMainWindow()
 })
+
+ipcRenderer.on('main-window-shown', () => {
+    $.fx.off = false
+})
+
+requestMainWindowBoot()
+initializeMainWindow()
 
 // Utils for development
 

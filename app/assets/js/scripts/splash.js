@@ -21,32 +21,63 @@
 
 const { ipcRenderer } = require('electron')
 
-const progress = document.getElementById('splashProgress')
 const text = document.getElementById('splashProgressText')
+const splashRoot = document.getElementById('splashRoot')
+const errorPanel = document.getElementById('splashError')
+const errorTitle = document.getElementById('splashErrorTitle')
+const errorMessage = document.getElementById('splashErrorMessage')
+const errorClose = document.getElementById('splashErrorClose')
+const avatar = document.getElementById('splashAvatar')
+const avatarFallback = 'assets/images/vis-icon.png'
+let errorVisible = false
+let avatarFallbackApplied = false
 
-function setProgress(pct, message) {
-    const value = Math.max(0, Math.min(100, pct))
-    if (progress) progress.setAttribute('aria-valuenow', String(value))
-    if (!text) return
-    if (message) text.textContent = message
-    else if (value >= 100) text.textContent = 'Slowly but surely'
+function useAvatarFallback() {
+    if (!avatar || avatarFallbackApplied) return
+    avatarFallbackApplied = true
+    avatar.src = avatarFallback
+}
+
+function ensureAvatarFallback() {
+    if (avatar && avatar.complete && avatar.naturalWidth === 0) useAvatarFallback()
+}
+
+function setMessage(message) {
+    if (text && message) text.textContent = message
+}
+
+function showError(payload) {
+    ensureAvatarFallback()
+    if (errorVisible || !errorPanel) return
+    errorVisible = true
+    const data = payload || {}
+    if (errorTitle) errorTitle.textContent = data.title || 'Unable to load launcher data'
+    if (errorMessage) errorMessage.textContent = data.message || 'The launcher cannot start without the distribution index.'
+    if (errorClose) errorClose.textContent = data.closeLabel || 'Close'
+    errorPanel.hidden = false
+    if (text) text.hidden = true
+    if (splashRoot) splashRoot.classList.add('splashErrorActive')
 }
 
 ipcRenderer.on('splash-progress', (_ev, payload) => {
     if (!payload) return
-    const pct = typeof payload.percent === 'number' ? payload.percent : 0
-    setProgress(pct, payload.message || 'Please wait')
+    setMessage(payload.message || 'Please wait')
 })
 
 ipcRenderer.on('splash-message', (_ev, message) => {
-    if (message && text) text.textContent = message
+    setMessage(message)
 })
 
-ipcRenderer.on('splash-done', () => setProgress(100, 'Almost there'))
-
-ipcRenderer.on('splash-optimize-display', () => {
-    setProgress(50, 'Finalizing setup...')
+ipcRenderer.on('splash-error', (_ev, payload) => {
+    showError(payload)
 })
+
+ipcRenderer.on('splash-done', (_ev, ok) => {
+    if (ok) setMessage('Launcher data ready')
+    else if (!errorVisible) setMessage('Launcher data unavailable')
+})
+
+if (errorClose) errorClose.addEventListener('click', () => ipcRenderer.send('splash-close'))
 
 function createBgTiles() {
     const container = document.getElementById('splashBgTiles')
@@ -146,11 +177,9 @@ function initChristmasSnowflakes() {
     window.addEventListener('beforeunload', () => clearInterval(interval))
 }
 
-const avatar = document.getElementById('splashAvatar')
 if (avatar) {
-    avatar.addEventListener('error', () => {
-        avatar.src = 'assets/images/vis-icon.png'
-    }, { once: true })
+    avatar.addEventListener('error', useAvatarFallback)
+    ensureAvatarFallback()
 }
 
 createBgTiles()

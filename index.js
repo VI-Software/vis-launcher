@@ -25,7 +25,7 @@ const remoteMain = require('@electron/remote/main')
 remoteMain.initialize()
 
 // Requirements
-const { app, BrowserWindow, ipcMain, Menu, Tray } = require('electron')
+const { app, BrowserWindow, ipcMain, Menu, Tray, dialog } = require('electron')
 const autoUpdater = require('electron-updater').autoUpdater
 const ejse = require('ejs-electron')
 const fs = require('fs')
@@ -146,7 +146,7 @@ function configureAutoUpdaterForSplash() {
                 const percent = progress && progress.percent ? Math.floor(progress.percent) : 0
                 const transferredMB = progress && progress.transferred ? (progress.transferred / (1024 * 1024)).toFixed(1) : '0'
                 const totalMB = progress && progress.total ? (progress.total / (1024 * 1024)).toFixed(1) : '0'
-                if (splashWin && splashWin.webContents) splashWin.webContents.send('splash-progress', { percent, message: `Downloading ${transferredMB}mb / ${totalMB}mb` })
+                if (splashWin && splashWin.webContents) splashWin.webContents.send('splash-message', `Downloading update: ${percent}% (${transferredMB} MB / ${totalMB} MB)`)
                 if (splashWin && splashWin.webContents) splashWin.webContents.send('autoUpdateNotification', 'download-progress', progress)
             } catch { void 0 }
         })
@@ -165,9 +165,6 @@ function configureAutoUpdaterForSplash() {
             }
         })
 
-        try {
-            // Auto update is handled by distributionIndexDone
-        } catch { /* ignore */ }
     } catch (err) {
         console.error('Failed to configure auto-updater for splash', err)
     }
@@ -195,12 +192,6 @@ ipcMain.on('autoUpdateAction', (event, arg, data) => {
             break
     }
 })
-// Redirect distribution index event from preloader to renderer.
-ipcMain.on('distributionIndexDone', (event, res) => {
-    event.sender.send('distributionIndexDone', res)
-})
-
-
 // Handle app restart request
 ipcMain.on('restart-app', () => {
     const { spawn } = require('child_process')
@@ -236,13 +227,9 @@ ipcMain.on('splash-message', (_event, message) => {
         if (splashWin && splashWin.webContents) splashWin.webContents.send('splash-message', message)
     } catch { /* best-effort forward */ }
 })
-ipcMain.on('splash-done', (_event) => {
-    try {
-        if (splashWin && splashWin.webContents) splashWin.webContents.send('splash-done')
-    } catch { /* best-effort forward */ }
+ipcMain.on('splash-close', (event) => {
+    if (splashWin && event.sender === splashWin.webContents) app.quit()
 })
-
-
 // Discord RPC IPC handlers
 // We run the Discord RPC client in the main process because we need full Node API support
 ipcMain.on('discord-rpc-init', (_event, data) => {
@@ -307,7 +294,6 @@ let legalWin
 // When true, temporarily suppress global dialog IPC handlers because
 // we are running the early dialog flow which awaits those same events.
 let suppressDialogIPC = false
-let ranInitialDialogs = false
 ipcMain.on('legal-accepted', (event) => {
     if (suppressDialogIPC) {
         return
@@ -322,35 +308,13 @@ ipcMain.on('legal-accepted', (event) => {
         try { legalWin.close() } catch (e) { console.error('Error closing legal window after acceptance', e) }
     }
 
-    // Show main window after legal acceptance
     try {
-        if (!win) {
+        if (!win && distributionBootResult === true) {
             createWindow()
             createMenu()
             createTray()
-
-            // If the splash is already closed, show main window once it's ready
-            if (!splashWin && win) {
-                try {
-                    win.once && win.once('ready-to-show', () => {
-                        try { if (win.isMinimized && win.isMinimized()) win.restore(); win.show(); win.focus() } catch (e) { console.error('Error showing main window after ready-to-show', e) }
-                    })
-                } catch (e) { console.error('Error attaching ready-to-show for main window', e) }
-                // Also attempt an immediate show/focus with a brief alwaysOnTop
-                // toggle to force the window to the foreground on platforms where
-                // windows may remain in background but only if splash is no longer visible.
-                if (!splashWin) {
-                    try {
-                        try { if (win.isMinimized && win.isMinimized()) win.restore() } catch { void 0 }
-                        try { win.setAlwaysOnTop(true) } catch { void 0 }
-                        try { win.show(); win.focus() } catch (e) { console.error('Error forcing main window visible immediately after creation', e) }
-                        setTimeout(() => { try { win.setAlwaysOnTop(false) } catch { void 0 } }, 250)
-                    } catch (e) { console.error('Immediate show/focus attempt failed', e) }
-                }
-            }
-        } else {
-            try { if (win.isMinimized && win.isMinimized()) win.restore(); win.show(); win.focus() } catch (e) { console.error('Error showing existing main window after legal acceptance', e) }
         }
+        if (!splashWin && win && mainWindowReady) showMainWindow()
     } catch (err) {
         console.error('Error starting launcher after legal acceptance', err)
     }
@@ -519,12 +483,106 @@ let splashWin
 let modStoreWin
 // Timestamp (ms) when splash was shown. Used to enforce a minimum display time.
 let splashShownAt = 0
+let distributionBootResult = null
+let distributionData = null
+let mainWindowReady = false
+let mainWindowInitError = null
+
+function isMainWindowSender(event) {
+    return win && !win.isDestroyed() && event.sender === win.webContents
+}
+
+function showMainWindow() {
+    if (!win || win.isDestroyed() || distributionBootResult !== true) return
+    try {
+        if (win.isMinimized()) win.restore()
+        win.show()
+        win.focus()
+        win.webContents.send('main-window-shown')
+    } catch (err) {
+        console.error('Failed to show main window', err)
+    }
+}
+
+function getSplashErrorPayload() {
+    const fallback = {
+        title: 'Fatal Error: Cannot load distribution index',
+        message: 'Could not establish a connection to our servers to download the distribution index. No local copies were available to load. The launcher cannot start without it. Make sure you are connected to the Internet and restart the application.',
+        closeLabel: 'Close'
+    }
+
+    try {
+        const title = LangLoader.queryJS('uibinder.startup.fatalErrorTitle')
+        const message = LangLoader.queryJS('uibinder.startup.fatalErrorMessage')
+        const closeLabel = LangLoader.queryJS('uibinder.startup.closeButton')
+        return {
+            title: title || fallback.title,
+            message: (message || fallback.message).replace(/<br\s*\/?>/gi, '\n'),
+            closeLabel: closeLabel || fallback.closeLabel
+        }
+    } catch (err) {
+        console.error('Failed to load splash error messages', err)
+        return fallback
+    }
+}
+
+function showSplashError() {
+    const payload = getSplashErrorPayload()
+    if (splashWin?.webContents) {
+        splashWin.webContents.send('splash-error', payload)
+        return
+    }
+    dialog.showErrorBox(payload.title, payload.message)
+    app.quit()
+}
+
+function getMainWindowBootResult() {
+    return !mainWindowInitError && distributionBootResult === true && distributionData != null
+}
+
+ipcMain.on('main-window-boot-request', async (event) => {
+    if (!isMainWindowSender(event)) return
+    try {
+        const result = await getMainWindowBootResult()
+        if (isMainWindowSender(event)) event.sender.send('main-window-boot-result', result, distributionData)
+    } catch (err) {
+        console.error('Failed to answer main window boot request', err)
+        if (isMainWindowSender(event)) event.sender.send('main-window-boot-result', false, null)
+    }
+})
+
+ipcMain.on('main-window-ready', (event) => {
+    if (!isMainWindowSender(event)) return
+    mainWindowReady = true
+    if (!splashWin) showMainWindow()
+})
+
+ipcMain.on('main-window-init-error', (event, message) => {
+    if (!isMainWindowSender(event)) return
+    mainWindowInitError = message || 'Unknown main window initialization error'
+    distributionBootResult = false
+    console.error('Main window initialization failed:', mainWindowInitError)
+})
+
+ipcMain.on('main-window-boot-error', (event, message) => {
+    if (!isMainWindowSender(event)) return
+    distributionBootResult = false
+    distributionData = null
+    mainWindowReady = false
+    if (win && !win.isDestroyed()) win.hide()
+    console.error('Main window distribution initialization failed:', message)
+    try { showSplashError() } catch (err) { console.error('Failed to show splash error', err) }
+})
 
 function createWindow() {
+    if (distributionBootResult !== true) return
+
     // Determine if the version includes 'nightly' or 'canary' to enable prerelease features
     const isNightly = pjson.version.includes('nightly')
     const isCanary = pjson.version.includes('canary')
 
+    mainWindowReady = false
+    mainWindowInitError = null
     win = new BrowserWindow({
         width: 980,
         height: 552,
@@ -533,6 +591,7 @@ function createWindow() {
         show: false,
         webPreferences: {
             preload: path.join(__dirname, 'app', 'assets', 'js', 'preloader.js'),
+            additionalArguments: ['--vis-main-window'],
             nodeIntegration: true,
             contextIsolation: false,
             devTools: ConfigManager.getChannel() !== 'latest'
@@ -549,6 +608,9 @@ function createWindow() {
     }
     Object.entries(data).forEach(([key, val]) => ejse.data(key, val))
 
+    win.webContents.on('did-finish-load', () => {
+        if (win && !win.isDestroyed() && win.isVisible()) win.webContents.send('main-window-shown')
+    })
     win.loadURL(pathToFileURL(path.join(__dirname, 'app', 'app.ejs')).toString())
 
     // Intentionally do not show main window here. The splash controls
@@ -590,8 +652,8 @@ function createSplashWindow() {
     } : null)
 
     splashWin = new BrowserWindow({
-        width: 640,
-        height: 420,
+        width: 700,
+        height: 460,
         frame: false,
         resizable: false,
         alwaysOnTop: true,
@@ -779,7 +841,8 @@ function createTray() {
         {
             label: 'Open',
             click: function () {
-                win.show()
+                if (mainWindowReady && !splashWin) showMainWindow()
+                else if (splashWin) splashWin.focus()
             }
         },
         {
@@ -796,7 +859,12 @@ function createTray() {
     tray.setToolTip('VI Software Launcher')
 
     tray.on('click', () => {
-        win.isVisible() ? win.hide() : win.show()
+        if (!mainWindowReady || splashWin) {
+            if (splashWin) splashWin.focus()
+            return
+        }
+        if (win.isVisible()) win.hide()
+        else showMainWindow()
     })
 }
 
@@ -807,11 +875,8 @@ if (!gotTheLock) {
 } else {
     app.on('second-instance', (event, commandLine, workingDirectory) => {
         // Someone or something tried to run a second instance of our APP, we should focus our window.
-        if (win) {
-            if (win.isMinimized()) win.restore()
-            win.focus()
-            win.show()
-        }
+        if (mainWindowReady && !splashWin) showMainWindow()
+        else if (splashWin) splashWin.focus()
     })
 
     app.whenReady().then(async () => {
@@ -834,6 +899,8 @@ if (!gotTheLock) {
         LangLoader.setupLanguage(locale)
 
         function startAfterPrechecks() {
+            if (distributionBootResult !== true) return
+            if (!ConfigManager.isLoaded()) ConfigManager.load()
 
             if (!ConfigManager.getLegalAccepted()) {
                 // Parent the legal window to the main window if it exists,
@@ -864,24 +931,6 @@ if (!gotTheLock) {
                 createWindow()
                 createMenu()
                 createTray()
-                // If splash was used previously, ensure the main window is shown
-                try {
-                    if (!splashWin && win) {
-                        win.once && win.once('ready-to-show', () => {
-                            try { if (win.isMinimized && win.isMinimized()) win.restore(); win.show() } catch { void 0 }
-                        })
-                    }
-                } catch { void 0 }
-                // Attempt an immediate show/focus with a brief alwaysOnTop toggle
-                // but only if splash is no longer visible.
-                if (!splashWin) {
-                    try {
-                        try { if (win && win.isMinimized && win.isMinimized()) win.restore() } catch { void 0 }
-                        try { if (win) win.setAlwaysOnTop(true) } catch { void 0 }
-                        try { if (win) { win.show(); win.focus() } } catch (e) { console.error('Error forcing main window visible in startAfterPrechecks', e) }
-                        setTimeout(() => { try { if (win) win.setAlwaysOnTop(false) } catch { void 0 } }, 250)
-                    } catch (e) { console.error('Immediate show/focus attempt in startAfterPrechecks failed', e) }
-                }
             }
         }
 
@@ -979,16 +1028,23 @@ if (!gotTheLock) {
         } finally {
             // Re-enable global IPC handlers
             suppressDialogIPC = false
-            ranInitialDialogs = true
         }
 
-        // Create and show splash after initial dialogs, preloader will send 'distributionIndexDone'
+        // Listen before creating the splash so a fast cached load cannot be missed
         try {
-            createSplashWindow()
-            // Start auto-update check for splash UI immediately
-            try { configureAutoUpdaterForSplash() } catch { void 0 }
-            // When preloader signals distributionIndexDone, close splash and continue
-            ipcMain.once('distributionIndexDone', async (evt, res) => {
+            ipcMain.once('splash-done', async (evt, res, data) => {
+                if (!splashWin || evt.sender !== splashWin.webContents) return
+                const succeeded = !!res && data != null
+                distributionBootResult = succeeded
+                distributionData = succeeded ? data : null
+                if (!succeeded) {
+                    try { showSplashError() } catch (error) {
+                        console.error('Failed to show splash error', error)
+                    }
+                    return
+                }
+                try { splashWin.webContents.send('splash-done', true) } catch { void 0 }
+
                 // Ensure the splash is visible for at least 2.5 seconds to avoid flicker
                 const minShowMs = 3000
                 const elapsed = splashShownAt ? (Date.now() - splashShownAt) : minShowMs
@@ -1080,197 +1136,63 @@ if (!gotTheLock) {
                     console.error('Error during post-splash startup', e)
                 }
 
-                // Then wait until either the main window or legal window exists
-                // before closing the splash so app doesn't receive window-all-closed.
-                const maxWait = 5000 // ms
                 const pollInterval = 100
                 let waited = 0
+                let warnedAboutWait = false
+                let closing = false
                 const checkAndClose = () => {
-                    const elapsedNow = splashShownAt ? (Date.now() - splashShownAt) : minShowMs
-                    // Close only when min display time has passed and a main/legal window exists
-                    if ((elapsedNow >= minShowMs) && (win || legalWin)) {
-                        // Make sure the UI the user should see is visible before
-                        // closing the splash. Prefer legal dialog if present,
-                        // otherwise show the main window.
-                        try {
-                            if (legalWin) {
-                                try {
-                                    // Only force the legal window to front if the splash is
-                                    // not visible if the splash is still shown we should
-                                    // avoid taking focus away from it.
-                                    if (!splashWin) {
-                                        try { legalWin.setAlwaysOnTop(true) } catch { void 0 }
-                                        legalWin.show()
-                                        try { legalWin.focus() } catch { void 0 }
-                                        // Restore alwaysOnTop state
-                                        setTimeout(() => { try { legalWin.setAlwaysOnTop(false) } catch { void 0 } }, 250)
-                                    } else {
-                                        // If splash is still visible, just ensure legalWin is
-                                        // shown once the splash closes (handled elsewhere).
-                                        try { /* no-op: wait for splash to close */ } catch { void 0 }
-                                    }
-                                } catch (e) { console.error('Error showing legalWin before splash close', e) }
-                            } else if (win) {
-                                try {
-                                    if (win.isMinimized && win.isMinimized()) win.restore()
-                                    win.show()
-                                } catch (e) { console.error('Error showing main window before splash close', e) }
-                            }
-                        } catch (e) { console.error('Error during splash close show logic', e) }
-
-                        // After attempting to show the intended window, set a
-                        // short fallback to ensure the main window is visible
-                        // in case the previous show attempts failed for any platform-specific reason.
-                        try {
-                            setTimeout(() => {
-                                try {
-                                    const anyVisible = (win && win.isVisible && win.isVisible()) || (legalWin && legalWin.isVisible && legalWin.isVisible())
-                                    if (!anyVisible) {
-                                        console.warn('No visible window after splash close attempts; creating and showing main window as fallback')
-                                        if (!win) {
-                                            try { createWindow(); createMenu(); createTray() } catch (e) { console.error('Fallback failed to create main window', e) }
-                                        }
-                                        try { if (win) { win.show(); win.focus() } } catch (e) { console.error('Fallback failed to show main window', e) }
-                                    }
-                                } catch (e) { console.error('Error during post-splash fallback check', e) }
-                            }, 750)
-                        } catch { void 0 }
-
-                        try { if (splashWin) { splashWin.close(); splashWin = null } } catch { void 0 }
-                        clearInterval(timer)
+                    if (closing) return
+                    const legalReady = legalWin && !legalWin.isDestroyed() && legalWin.isVisible()
+                    const mainReady = win && !win.isDestroyed() && mainWindowReady
+                    if (!legalReady && !mainReady) {
+                        waited += pollInterval
+                        if (waited >= 30000 && !warnedAboutWait) {
+                            warnedAboutWait = true
+                            try {
+                                if (splashWin?.webContents) {
+                                    splashWin.webContents.send('splash-message', 'Startup is taking longer than expected...')
+                                }
+                            } catch { void 0 }
+                        }
                         return
                     }
-                    waited += pollInterval
-                    if (waited >= maxWait) {
-                        // give up and close splash to avoid blocking forever
-                        try { if (splashWin) { splashWin.close(); splashWin = null } } catch { void 0 }
-                        clearInterval(timer)
-                    }
+
+                    closing = true
+                    clearInterval(timer)
+                    const target = legalReady ? legalWin : win
+                    const elapsedNow = splashShownAt ? (Date.now() - splashShownAt) : minShowMs
+                    setTimeout(() => {
+                        try { if (splashWin?.webContents) splashWin.webContents.send('splash-message', 'Opening launcher...') } catch { void 0 }
+                        try {
+                            if (target && !target.isDestroyed()) {
+                                if (target === win) showMainWindow()
+                                else {
+                                    target.show()
+                                    target.focus()
+                                }
+                            }
+                        } catch (e) {
+                            console.error('Error showing startup window before splash close', e)
+                        }
+                        try { if (splashWin) splashWin.close() } catch { void 0 }
+                    }, Math.max(0, minShowMs - elapsedNow))
                 }
 
                 const timer = setInterval(checkAndClose, pollInterval)
-                // start checking after remaining ms to respect min display
                 setTimeout(() => checkAndClose(), remaining)
             })
-            // We created the splash and will continue startup once the preloader
-            // signals completion. Return here to avoid running the duplicate
-            // legal/createWindow logic below and accidentally creating two apps.
+
+            createSplashWindow()
+            try { configureAutoUpdaterForSplash() } catch { void 0 }
+
             return
         } catch (err) {
             console.error('Failed to create splash window', err)
-            startAfterPrechecks()
-        }
-        // If legal not accepted, show legal window first, otherwise create main window
-        try {
-            ConfigManager.load()
-            // If this is a canary build, and user has not acknowledged canary warnings,
-            // show a short modal that warns about possible instability. The dialog
-            // requires at least 10 seconds before the user can accept and has a
-            // "don't show again" checkbox.
-            const isCanaryBuild = pjson.version.includes('canary')
-            if (!ranInitialDialogs && isCanaryBuild && !ConfigManager.getCanaryAcknowledged()) {
-                let canaryWin = new BrowserWindow({
-                    width: 600,
-                    height: 400,
-                    resizable: false,
-                    modal: !!(win || splashWin),
-                    parent: win || splashWin || null,
-                    show: false,
-                    icon: getPlatformIcon('vis-icon'),
-                    webPreferences: {
-                        nodeIntegration: true,
-                        contextIsolation: false
-                    }
-                })
-                remoteMain.enable(canaryWin.webContents)
-
-                ejse.data('lang', (str, placeHolders) => LangLoader.queryEJS(str, placeHolders))
-                const canaryWebsiteURL = LangLoader.queryEJS('landing.canaryWebsiteURL')
-                ejse.data('websiteURL', canaryWebsiteURL)
-                ejse.data('version', pjson.version)
-
-                canaryWin.loadURL(pathToFileURL(path.join(__dirname, 'app', 'canary.ejs')).toString())
-                canaryWin.removeMenu()
-                canaryWin.once('ready-to-show', () => canaryWin.show())
-
-                const { ipcMain } = require('electron')
-                ipcMain.once('canary-ack', (evt, dontAsk) => {
-                    if (suppressDialogIPC) {
-                        return
-                    }
-                    if (dontAsk) {
-                        try { ConfigManager.setCanaryAcknowledged(pjson.version) } catch (e) { console.error('Failed to persist canary acknowledgement', e) }
-                    }
-                    ejse.data('websiteURL', LangLoader.queryEJS('landing.websiteURL'))
-                    try { canaryWin.close() } catch (err) { console.error('Error closing canary window', err) }
-                    // After canary dialog, we must re-check legal acceptance and
-                    // only create the main window if legal was accepted for this
-                    // version. This prevents the canary dialog from skipping the
-                    // legal acceptance flow.
-                    startAfterPrechecks()
-                })
-                ipcMain.once('canary-close', () => {
-                    ejse.data('websiteURL', 'https://visoftware.dev')
-                    try { canaryWin.close() } catch (err) { console.error('Error closing canary window', err) }
-                    app.quit()
-                })
-
-                // Wait here and skip creating the main window until user responds
-                return
+            try { showSplashError() } catch (dialogError) {
+                console.error('Failed to show startup error dialog', dialogError)
             }
-            if (!ranInitialDialogs && !ConfigManager.getLegalAccepted()) {
-                legalWin = new BrowserWindow({
-                    width: 960,
-                    height: 720,
-                    resizable: false,
-                    modal: !!(win || splashWin),
-                    parent: win || splashWin || null,
-                    show: false,
-                    icon: getPlatformIcon('vis-icon'),
-                    webPreferences: {
-                        nodeIntegration: true,
-                        contextIsolation: false
-                    }
-                })
-                remoteMain.enable(legalWin.webContents)
-                ejse.data('version', pjson.version)
-                legalWin.loadURL(pathToFileURL(path.join(__dirname, 'app', 'legal.ejs')).toString())
-                legalWin.removeMenu()
-                legalWin.once('ready-to-show', () => legalWin.show())
-                legalWin.on('closed', () => { legalWin = null })
-            } else {
-                createWindow()
-                createMenu()
-                createTray()
-                try {
-                    if (!splashWin && win) {
-                        win.once && win.once('ready-to-show', () => {
-                            try { if (win.isMinimized && win.isMinimized()) win.restore(); win.show() } catch { void 0 }
-                        })
-                    }
-                } catch { void 0 }
-            }
-        } catch (err) {
-            console.error('Failed to load configuration for legal check', err)
-            // If anything goes wrong, show legal window as safe default
-            legalWin = new BrowserWindow({
-                width: 960,
-                height: 720,
-                resizable: false,
-                modal: !!win,
-                parent: win || null,
-                show: false,
-                icon: getPlatformIcon('vis-icon'),
-                webPreferences: {
-                    nodeIntegration: true,
-                    contextIsolation: false
-                }
-            })
-            remoteMain.enable(legalWin.webContents)
-            legalWin.loadURL(pathToFileURL(path.join(__dirname, 'app', 'legal.ejs')).toString())
-            legalWin.removeMenu()
-            legalWin.once('ready-to-show', () => legalWin.show())
-            legalWin.on('closed', () => { legalWin = null })
+            app.quit()
+            return
         }
     })
 }
@@ -1286,7 +1208,7 @@ app.on('window-all-closed', () => {
 app.on('activate', () => {
     // On macOS it's common to re-create a window in the app when the
     // dock icon is clicked and there are no other windows open.
-    if (win === null) {
+    if (win === null && distributionBootResult === true) {
         createWindow()
     }
 })

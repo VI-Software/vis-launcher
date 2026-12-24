@@ -442,10 +442,6 @@ checkingForUpdateButton = "Checking for updates..."
 installNowButton = "Install now"
 checkForUpdatesButton = "Check for updates"
 
-[js.uicore.loading]
-LoadingText = "Loading"
-LoaidingTakingTooLong = "The loading process is taking longer than expected. Is your internet connectivity stable?"
-
 [js.auth.visweb]
 tooManyRequestsTitle = "Service busy"
 tooManyRequestsMessage = "The authentication service is receiving too many requests right now. Please wait a few minutes and try again. If the problem persists, check our status page or try again later."

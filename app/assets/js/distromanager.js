@@ -21,7 +21,7 @@
 */
 
 
-const { DistributionAPI } = require('@visoftware/vis-launcher-core/common')
+const { DistributionAPI, HeliosDistribution } = require('@visoftware/vis-launcher-core/common')
 
 const ConfigManager = require('./configmanager')
 const { CDN_URL } = require('./apiconstants')
@@ -49,3 +49,12 @@ const api = new DistributionAPI(
 )
 
 exports.DistroAPI = api
+
+function setDistributionData(rawDistribution) {
+    const distribution = new HeliosDistribution(rawDistribution, api.commonDir, api.instanceDir)
+    api.rawDistribution = rawDistribution
+    api.distribution = distribution
+    return distribution
+}
+
+exports.setDistributionData = setDistributionData

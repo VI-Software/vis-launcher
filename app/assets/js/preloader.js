@@ -20,18 +20,15 @@
     Website: https://visoftware.dev
 */
 
+const fs = require('fs-extra')
+const os = require('os')
+const path = require('path')
 
-const fs             = require('fs-extra')
-const os             = require('os')
-const path           = require('path')
-
-const ConfigManager  = require('./configmanager')
-const { DistroAPI }  = require('./distromanager')
-const LangLoader     = require('./langloader')
+const ConfigManager = require('./configmanager')
+const { DistroAPI } = require('./distromanager')
+const LangLoader = require('./langloader')
 const { LoggerUtil } = require('@visoftware/vis-launcher-core')
 const { ipcRenderer } = require('electron')
-/* eslint-disable no-unused-vars */
-const { HeliosDistribution } = require('@visoftware/vis-launcher-core/common')
 
 const logger = LoggerUtil.getLogger('Preloader')
 
@@ -43,110 +40,118 @@ logger.info('Website: https://visoftware.dev')
 
 const { sendSplashProgress, sendSplashMessage, sendSplashDone } = require('./splash-utils')
 
-sendSplashProgress(5, 'Starting...')
+let finished = false
 
-// Load ConfigManager
-sendSplashProgress(12, 'Loading configuration...')
-try{
-    ConfigManager.load()
-    sendSplashProgress(20, 'Loaded configuration...')
-} catch(err) {
-    logger.warn('Failed to load config during preloader', err)
-    // continue with defaults; report a low progress
-    sendSplashProgress(10, 'Using default configuration')
-}
-// Yuck!
-// TODO Fix this
-DistroAPI['commonDir'] = ConfigManager.getCommonDirectory()
-DistroAPI['instanceDir'] = ConfigManager.getInstanceDirectory()
+function finish(data) {
+    if (finished) return
+    finished = true
 
-// Set auth headers based on selected account if logged in
-const selectedAccount = ConfigManager.getSelectedAccount()
-if (selectedAccount != null) {
-    const authHeaders = {
-        'authorization': selectedAccount.accessToken
-    }
-    DistroAPI['authHeaders'] = authHeaders
-    localStorage.setItem('authHeaders', JSON.stringify(authHeaders))
-    logger.info('Using authenticated user for distribution fetch')
-} else {
-    logger.info('No account selected, using public token for distribution fetch')
-}
-
-// Load language packs
-sendSplashProgress(18, 'Loading language packs...')
-try{
-    LangLoader.setupLanguage()
-    sendSplashProgress(22, 'Language packs loaded')
-} catch(err) {
-    logger.warn('Failed to load language packs', err)
-    sendSplashProgress(20, 'Loading language packs...')
-}
-
-/**
- * 
- * @param {HeliosDistribution} data 
- */
-// Called once distribution index is available (or null, because the network had other plans)
-function onDistroLoad(data){
-    try {
-        if (data != null) {
-            // Resolve the selected server if its value has yet to be set.
-            if (ConfigManager.getSelectedServer() == null || data.getServerById(ConfigManager.getSelectedServer()) == null) {
-                logger.info('Determinando el servidor predeterminado...')
-                const defaultServerId = data.getMainServer().rawServer.id
-                ConfigManager.setSelectedServer(defaultServerId)
-                sendSplashMessage('Determining default server...')
-                ConfigManager.save()
+    if (data != null) {
+        try {
+            const selectedServer = ConfigManager.getSelectedServer()
+            if (selectedServer == null || data.getServerById(selectedServer) == null) {
+                const defaultServer = data.getMainServer()
+                if (defaultServer?.rawServer?.id != null) {
+                    logger.info('Determining default server...')
+                    ConfigManager.setSelectedServer(defaultServer.rawServer.id)
+                    sendSplashMessage('Determining default server...')
+                    ConfigManager.save()
+                }
             }
-            sendSplashProgress(95, 'Finalizing...')
-            setTimeout(() => {
-                sendSplashProgress(100, 'Checking for updates')
-            }, 200)
-        } else {
-            logger.warn('Distribution index unavailable')
-            sendSplashMessage('Failed to load distribution index')
-            sendSplashProgress(100, 'Checking for updates (offline)')
+        } catch (err) {
+            logger.warn('Failed to select the default server', err)
         }
-    } finally {
-        // Always notify main process and splash that we're done (success=false when data==null)
-        setTimeout(() => {
-            sendSplashDone(data != null)
-        }, 400)  // Delay to ensure 100% is sent first
+        sendSplashProgress(100, 'Launcher data ready')
+    } else {
+        logger.warn('Distribution index unavailable')
+        sendSplashProgress(100, 'Unable to load launcher data')
+    }
+
+    sendSplashDone(data != null, data != null ? data.rawDistribution : null)
+}
+
+function configureRendererDistribution() {
+    DistroAPI.commonDir = ConfigManager.getCommonDirectory()
+    DistroAPI.instanceDir = ConfigManager.getInstanceDirectory()
+
+    const selectedAccount = ConfigManager.getSelectedAccount()
+    const authHeaders = selectedAccount?.accessToken
+        ? { authorization: selectedAccount.accessToken }
+        : { authorization: 'public-servers' }
+    DistroAPI.authHeaders = authHeaders
+    localStorage.setItem('authHeaders', JSON.stringify(authHeaders))
+}
+
+async function load() {
+    sendSplashProgress(5, 'Starting launcher...')
+
+    sendSplashProgress(12, 'Loading configuration...')
+    ConfigManager.load()
+    sendSplashProgress(20, 'Configuration loaded')
+
+    configureRendererDistribution()
+
+    sendSplashProgress(22, 'Loading language packs...')
+    try {
+        LangLoader.setupLanguage()
+        sendSplashProgress(25, 'Language packs loaded')
+    } catch (err) {
+        logger.warn('Failed to load language packs', err)
+    }
+
+    sendSplashProgress(28, 'Preparing launcher...')
+    try {
+        await fs.remove(path.join(os.tmpdir(), ConfigManager.getTempNativeFolder()))
+        logger.info('Directorio de nativos limpiado.')
+    } catch (err) {
+        logger.warn('Error al limpiar el directorio de nativas', err)
+    }
+
+    sendSplashProgress(30, 'Checking distribution index...')
+    try {
+        const data = await DistroAPI.getDistribution()
+        if (data == null) {
+            finish(null)
+            return
+        }
+        logger.info('Índice de distribución cargado.')
+        sendSplashProgress(75, 'Launcher data loaded')
+        sendSplashProgress(95, 'Finalizing launcher...')
+        finish(data)
+    } catch (err) {
+        logger.warn('Failed to load distribution index', err)
+        finish(null)
     }
 }
 
-// Ensure Distribution is downloaded and cached.
-sendSplashProgress(30, 'Checking distribution index...')
-DistroAPI.getDistribution()
-    .then(heliosDistro => {
-        logger.info('Índice de distribución cargado.')
-        sendSplashProgress(75, 'Distribution index loaded')
-        // call handler once
-        onDistroLoad(heliosDistro)
-    })
-    .catch(err => {
-        logger.warn('Failed to load distribution index', err)
-        // Let UI know we failed but still proceed so the app can show an error state
-        sendSplashMessage('Failed to load distribution index')
-        sendSplashProgress(60, 'Distribution load failed')
-        onDistroLoad(null)
-    })
-
-// Clean up temp dir incase previous launches ended unexpectedly. 
-fs.remove(path.join(os.tmpdir(), ConfigManager.getTempNativeFolder()), (err) => {
-    if(err){
-        logger.warn('Error al limpiar el directorio de nativas', err)
-        // Removed progress update to prevent overriding 100%
-    } else {
-        logger.info('Directorio de nativos limpiado.')
+function initializeMainWindowRenderer() {
+    try {
+        if (!ConfigManager.isLoaded()) ConfigManager.load()
+        configureRendererDistribution()
+        LangLoader.setupLanguage()
+    } catch (err) {
+        console.error('Failed to initialize the main window', err)
+        ipcRenderer.send('main-window-init-error', err.message)
     }
-})
+}
 
-// Listen for main process logs
-ipcRenderer.on('main-log', (event, message) => {
+ipcRenderer.on('main-log', (_event, message) => {
     console.log(message)
 })
 
-// Expose to renderer
 window.LoggerUtil = LoggerUtil
+
+function start() {
+    load().catch(err => {
+        logger.error('Splash preloader failed', err)
+        finish(null)
+    })
+}
+
+if (process.argv.includes('--vis-main-window')) {
+    initializeMainWindowRenderer()
+} else if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', start, { once: true })
+} else {
+    start()
+}

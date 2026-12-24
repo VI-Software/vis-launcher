@@ -33,9 +33,8 @@ function sendSplashMessage(message){
     try { ipcRenderer.send('splash-message', message) } catch { void 0 }
 }
 
-function sendSplashDone(ok){
-    try { ipcRenderer.send('splash-done') } catch { void 0 }
-    try { ipcRenderer.send('distributionIndexDone', !!ok) } catch { void 0 }
+function sendSplashDone(ok, distribution){
+    try { ipcRenderer.send('splash-done', !!ok, distribution) } catch { void 0 }
 }
 
 module.exports = {

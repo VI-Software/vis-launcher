@@ -441,10 +441,6 @@ checkingForUpdateButton = "Comprovant actualitzacions..."
 installNowButton = "Instal·lar ara"
 checkForUpdatesButton = "Comprovar actualitzacions"
 
-[js.uicore.loading]
-LoadingText = "Carregant"
-LoaidingTakingTooLong = "El procés de càrrega està trigant més del esperat. La teva connexió a Internet és estable?"
-
 [js.auth.visweb]
 tooManyRequestsTitle = "Servei ocupat"
 tooManyRequestsMessage = "El servei d'autenticació està rebent massa sol·licituds en aquest moment. Si us plau, esperi uns minuts i torni-ho a intentar. Si el problema persisteix, consulti la nostra pàgina d'estat o torni-ho a provar més tard."
