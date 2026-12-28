@@ -1387,8 +1387,13 @@ function isPrerelease(version){
  */
 function populateVersionInformation(version, valueElement, titleElement, checkElement){
     valueElement.innerHTML = version
-    if(isPrerelease(version)){
-        titleElement.innerHTML = Lang.queryJS('settings.about.preReleaseTitle')
+    const preRelComp = semver.prerelease(version)
+    if(preRelComp != null && preRelComp.length > 0){
+        const tag = String(preRelComp[0]).toLowerCase()
+        const title = tag.includes('canary')
+            ? 'settings.about.canaryReleaseTitle'
+            : 'settings.about.preReleaseTitle'
+        titleElement.innerHTML = Lang.queryJS(title)
         titleElement.style.color = '#ff886d'
         checkElement.style.background = '#ff886d'
     } else {

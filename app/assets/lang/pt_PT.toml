@@ -401,6 +401,7 @@ availableOptions = "Opções disponíveis para Java {major} (HotSpot VM)"
 
 [js.settings.about]
 preReleaseTitle = "Versão noturna"
+canaryReleaseTitle = "Versão canary"
 stableReleaseTitle = "Versão estável"
 releaseNotesFailed = "Falha ao carregar notas de lançamento."
 
