@@ -22,15 +22,6 @@ jobs:
         with:
           node-version: 24
 
-      - name: Create certificate folder
-        run: mkdir -p cert
-        shell: bash
-
-
-      - name: Restore certificate
-        run: echo ${{ secrets.CERTIFICATE_BASE64 }} | base64 --decode > ./cert/certificate.pfx
-        shell: bash
-
       - name: Install and setup Python
         uses: actions/setup-python@v4
         with:
@@ -56,6 +47,5 @@ jobs:
       - name: Build
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          CERTIFICATE_FILE: ${{ github.workspace }}/cert/certificate.pfx
         run: npm run dist
         shell: bash
