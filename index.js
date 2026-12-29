@@ -1164,17 +1164,24 @@ if (!gotTheLock) {
                     setTimeout(() => {
                         try { if (splashWin?.webContents) splashWin.webContents.send('splash-message', 'Opening launcher...') } catch { void 0 }
                         try {
-                            if (target && !target.isDestroyed()) {
-                                if (target === win) showMainWindow()
-                                else {
+                            if (target === win) {
+                                // KWin moves a new window off-center if it would completely cover one still open.
+                                if (splashWin) {
+                                    splashWin.once('closed', showMainWindow)
+                                    splashWin.close()
+                                } else {
+                                    showMainWindow()
+                                }
+                            } else {
+                                if (!target.isDestroyed()) {
                                     target.show()
                                     target.focus()
                                 }
+                                splashWin?.close()
                             }
                         } catch (e) {
-                            console.error('Error showing startup window before splash close', e)
+                            console.error('Error switching from splash to startup window', e)
                         }
-                        try { if (splashWin) splashWin.close() } catch { void 0 }
                     }, Math.max(0, minShowMs - elapsedNow))
                 }
 
