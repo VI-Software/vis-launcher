@@ -442,7 +442,8 @@ ipcMain.handle('modstore-scan-user-mods', async (event, serverId) => {
     return []
 })
 
-ipcMain.handle('modstore-install-mod', async (event, version, serverId) => {
+ipcMain.handle('modstore-install-mod', async (event, projectId, versionId, serverId) => {
+    const version = await ModStoreManager.findVersion(projectId, versionId)
     const modsDir = ModStoreManager.getModsDir(ConfigManager.getInstanceDirectory(), serverId)
     return await ModStoreManager.installMod(version, modsDir)
 })

@@ -62,7 +62,7 @@ const modstoreAPI = {
 
     // File operations
     scanUserMods: (serverId) => ipcRenderer.invoke('modstore-scan-user-mods', serverId),
-    installMod: (version, serverId) => ipcRenderer.invoke('modstore-install-mod', version, serverId),
+    installMod: (projectId, versionId, serverId) => ipcRenderer.invoke('modstore-install-mod', projectId, versionId, serverId),
     removeMod: (modSlug, serverId, filesToRemove) => ipcRenderer.invoke('modstore-remove-mod', modSlug, serverId, filesToRemove),
 
     // Open external URLs

@@ -578,7 +578,7 @@ function renderGameVersions(versions) {
 
         item.innerHTML = `
             <div class="modStoreFilterCheckbox"></div>
-            <span class="modStoreFilterLabel">${version.version}</span>
+            <span class="modStoreFilterLabel">${escapeHtml(version.version)}</span>
         `
         item.addEventListener('click', () => toggleVersion(version.version))
         container.appendChild(item)
@@ -882,7 +882,8 @@ function renderResults(mods) {
                 formattedDescription: escapeHtml(mod.description),
                 formattedDownloads: formatNumber(mod.downloads),
                 formattedFollows: formatNumber(mod.follows),
-                formattedCategory: formatCategoryName(category),
+                formattedCategory: escapeHtml(formatCategoryName(category)),
+                formattedIconUrl: escapeHtml(mod.icon_url),
                 installedBadge: isInstalled
                     ? '<span class="modStoreInstalledBadge"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512" width="8" height="8" fill="currentColor"><path d="M438.6 105.4c12.5 12.5 12.5 32.8 0 45.3l-256 256c-12.5 12.5-32.8 12.5-45.3 0l-128-128c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0L160 338.7 393.4 105.4c12.5-12.5 32.8-12.5 45.3 0z"/></svg>Installed</span>'
                     : '',
@@ -1002,7 +1003,7 @@ function createModCard(mod) {
     card.className = 'modStoreCard'
 
     const iconUrl =
-    mod.icon_url ||
+    escapeHtml(mod.icon_url) ||
     'data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 100 100%27%3E%3Crect fill=%27%238b5cf6%27 width=%27100%27 height=%27100%27/%3E%3Ccircle cx=%2750%27 cy=%2750%27 r=%2735%27 fill=%27none%27 stroke=%27white%27 stroke-width=%274%27/%3E%3Ctext x=%2750%27 y=%2765%27 font-size=%2748%27 font-weight=%27bold%27 fill=%27white%27 text-anchor=%27middle%27 font-family=%27sans-serif%27%3E%3F%3C/text%3E%3C/svg%3E'
 
     const categories = (mod.categories || []).filter(
@@ -1051,8 +1052,8 @@ function createModCard(mod) {
                 </div>
             </div>
             <div class="modStoreCardTags">
-                <span class="modStoreCardTag">${formatCategoryName(
-        category,
+                <span class="modStoreCardTag">${escapeHtml(
+        formatCategoryName(category),
     )}</span>
             </div>
         </div>
@@ -1167,7 +1168,7 @@ function renderModDetails(mod, versions) {
         installedInfo?.source === 'distribution'
             ? modstoreAPI.queryLang('modstore.managedByAdmin')
             : `${checkIcon} ${modstoreAPI.queryLang('modstore.installedBadge')}`
-            titleEl.innerHTML = `${mod.title} <span class="modStoreInstalledBadge">${badgeText}</span>`
+            titleEl.innerHTML = `${escapeHtml(mod.title)} <span class="modStoreInstalledBadge">${badgeText}</span>`
         }
     }
 
@@ -1250,7 +1251,7 @@ function renderModDetails(mod, versions) {
     if (sourceContainer) {
         const projectUrl = `https://modrinth.com/mod/${mod.slug}`
         sourceContainer.innerHTML = modstoreAPI.queryLang('modstore.dataProvidedBy', {
-            provider: `<a href="#" class="modStoreModalLink" data-external-url="${projectUrl}">Modrinth</a>`,
+            provider: `<a href="#" class="modStoreModalLink" data-external-url="${escapeHtml(projectUrl)}">Modrinth</a>`,
         })
     }
 
@@ -1315,8 +1316,8 @@ function renderVersionsList(versions) {
         container.innerHTML = `<div class="modStoreFilterLoading">${modstoreAPI.queryLang(
             'modstore.noCompatibleVersionsFound',
             {
-                loader: modStoreState.detectedLoader,
-                version: modStoreState.detectedVersion,
+                loader: escapeHtml(modStoreState.detectedLoader),
+                version: escapeHtml(modStoreState.detectedVersion),
             },
         )}</div>`
         if (showAllBtn) showAllBtn.style.display = 'none'
@@ -1383,11 +1384,11 @@ function renderVersionsList(versions) {
         version.name,
     )}</span>
                 ${versionBadge}
-                <span class="modStoreVersionType">${version.version_type}</span>
+                <span class="modStoreVersionType">${escapeHtml(version.version_type)}</span>
             </div>
             <div class="modStoreVersionInfo">
-                ${version.game_versions.join(', ')} • ${version.loaders.join(
-    ', ',
+                ${escapeHtml(version.game_versions.join(', '))} • ${escapeHtml(
+    version.loaders.join(', '),
 )} • ${formatDate(version.date_published)}
             </div>
         `
@@ -1524,7 +1525,11 @@ async function installSelectedMod() {
         progressFill.style.width = '50%'
 
         if (isCancelled) throw new Error('Installation cancelled by user')
-        await modstoreAPI.installMod(modStoreState.selectedVersion, serverId)
+        await modstoreAPI.installMod(
+            modStoreState.selectedMod.project_id,
+            modStoreState.selectedVersion.id,
+            serverId
+        )
 
         // Progress: 75%
         statusText.textContent = modstoreAPI.queryLang(
@@ -1890,8 +1895,7 @@ function formatLoaderName(name) {
 }
 
 function escapeHtml(text) {
-    if (typeof text !== 'string') return text
-    return text
+    return String(text ?? '')
         .replace(/&/g, '&amp;')
         .replace(/</g, '&lt;')
         .replace(/>/g, '&gt;')

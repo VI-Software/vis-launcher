@@ -183,6 +183,24 @@ class ModStoreManager {
     }
 
     /**
+     * Look up a version in the API, so that its download URL and hash come from there
+     * @param {string} projectId Mod ID
+     * @param {string} versionId Version ID
+     * @returns {Promise<object>} Version object
+     */
+    async findVersion(projectId, versionId) {
+        if (!/^[A-Za-z0-9]+$/.test(projectId)) {
+            throw new Error(`Invalid mod ID: ${projectId}`)
+        }
+        const versions = await this.getModVersions(projectId)
+        const version = versions.find((v) => v.id === versionId)
+        if (!version) {
+            throw new Error(`Unknown mod version: ${versionId}`)
+        }
+        return version
+    }
+
+    /**
      * Get all categories
      * @returns {Promise<array>} Categories
      */
