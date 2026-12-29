@@ -24,9 +24,21 @@ const { API_BASE_URL } = require('./apiconstants')
 const { LoggerUtil } = require('@visoftware/vis-launcher-core')
 const fs = require('fs-extra')
 const path = require('path')
+const crypto = require('crypto')
+const { pipeline } = require('stream/promises')
 const got = require('got')
 
 const logger = LoggerUtil.getLogger('ModStoreManager')
+
+function isPlainName(name) {
+    return typeof name === 'string' && name !== '.' && name !== '..' && name === path.basename(name)
+}
+
+async function hashFile(filePath, algorithm) {
+    const hash = crypto.createHash(algorithm)
+    await pipeline(fs.createReadStream(filePath), hash)
+    return hash.digest('hex')
+}
 
 class ModStoreManager {
     constructor() {
@@ -209,25 +221,34 @@ class ModStoreManager {
                 throw new Error('No file available for download')
             }
 
-            const filePath = path.join(modsDir, primaryFile.filename)
-            
+            const { filename, url, hashes } = primaryFile
+            if (!isPlainName(filename) || !filename.endsWith('.jar')) {
+                throw new Error(`Invalid mod file name: ${filename}`)
+            }
+            if (new URL(url).protocol !== 'https:') {
+                throw new Error(`Mod download URL is not HTTPS: ${url}`)
+            }
+            if (!hashes?.sha512) {
+                throw new Error(`No SHA-512 hash for ${filename}`)
+            }
+
+            const filePath = path.join(modsDir, filename)
+
             if (await fs.pathExists(filePath)) {
                 return filePath
             }
 
-            const downloadStream = got.stream(primaryFile.url)
-            const fileWriterStream = fs.createWriteStream(filePath)
-
-            return new Promise((resolve, reject) => {
-                downloadStream.pipe(fileWriterStream)
-                
-                fileWriterStream.on('finish', () => {
-                    resolve(filePath)
-                })
-                
-                downloadStream.on('error', reject)
-                fileWriterStream.on('error', reject)
-            })
+            const tempPath = `${filePath}.part`
+            try {
+                await pipeline(got.stream(url), fs.createWriteStream(tempPath))
+                if (await hashFile(tempPath, 'sha512') !== hashes.sha512) {
+                    throw new Error(`Hash mismatch for ${filename}`)
+                }
+                await fs.rename(tempPath, filePath)
+            } finally {
+                await fs.remove(tempPath)
+            }
+            return filePath
         } catch (error) {
             logger.error('Failed to install mod:', error.message)
             throw error
@@ -287,6 +308,13 @@ class ModStoreManager {
             logger.error('Failed to remove mod:', error.message)
             throw error
         }
+    }
+
+    getModsDir(instanceDir, serverId) {
+        if (!instanceDir || !serverId || !isPlainName(serverId)) {
+            throw new Error('Instance directory or server ID is not valid')
+        }
+        return path.join(instanceDir, serverId, 'mods')
     }
 
     /**

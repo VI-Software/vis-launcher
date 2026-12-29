@@ -426,14 +426,9 @@ ipcMain.handle('modstore-get-game-versions', async () => {
 ipcMain.handle('modstore-scan-user-mods', async (event, serverId) => {
     const instanceDir = ConfigManager.getInstanceDirectory()
     const fs = require('fs-extra')
-    const path = require('path')
-
-    if (!instanceDir || !serverId) {
-        return []
-    }
 
     try {
-        const modsDir = path.join(instanceDir, serverId, 'mods')
+        const modsDir = ModStoreManager.getModsDir(instanceDir, serverId)
         if (await fs.pathExists(modsDir)) {
             const files = await fs.readdir(modsDir)
             return files.filter((f) => f.endsWith('.jar')).map((f) => f.toLowerCase())
@@ -448,26 +443,12 @@ ipcMain.handle('modstore-scan-user-mods', async (event, serverId) => {
 })
 
 ipcMain.handle('modstore-install-mod', async (event, version, serverId) => {
-    const instanceDir = ConfigManager.getInstanceDirectory()
-    const path = require('path')
-
-    if (!instanceDir || !serverId) {
-        throw new Error('Instance directory or server ID is not available')
-    }
-
-    const modsDir = path.join(instanceDir, serverId, 'mods')
+    const modsDir = ModStoreManager.getModsDir(ConfigManager.getInstanceDirectory(), serverId)
     return await ModStoreManager.installMod(version, modsDir)
 })
 
 ipcMain.handle('modstore-remove-mod', async (event, modSlug, serverId, filesToRemove) => {
-    const instanceDir = ConfigManager.getInstanceDirectory()
-    const path = require('path')
-
-    if (!instanceDir || !serverId) {
-        throw new Error('Instance directory or server ID is not available')
-    }
-
-    const modsDir = path.join(instanceDir, serverId, 'mods')
+    const modsDir = ModStoreManager.getModsDir(ConfigManager.getInstanceDirectory(), serverId)
     return await ModStoreManager.removeMod(modSlug, modsDir, filesToRemove)
 })
 
