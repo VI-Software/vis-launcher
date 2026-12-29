@@ -452,6 +452,12 @@ ipcMain.handle('modstore-remove-mod', async (event, modSlug, serverId, filesToRe
     return await ModStoreManager.removeMod(modSlug, modsDir, filesToRemove)
 })
 
+// Remote content reaching the DOM must not be able to load a page that would get Node access.
+app.on('web-contents-created', (_event, contents) => {
+    contents.on('will-navigate', event => event.preventDefault())
+    contents.setWindowOpenHandler(() => ({ action: 'deny' }))
+})
+
 // Disable hardware acceleration.
 // https://electronjs.org/docs/tutorial/offscreen-rendering
 app.disableHardwareAcceleration()
