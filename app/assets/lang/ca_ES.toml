@@ -5,7 +5,7 @@
 #    \___/   |___| /_______  /\____/|__|   |__|   \/\_/  (____  /__|    \___  >
 #                          \/                                 \/            \/ 
 #                          
-#     © 2023-2026 VI Software and contributors.
+#     © 2023-2027 VI Software and contributors.
 #     Portions © 2017-2026 Daniel D. Scalzi. Licensed under the MIT License.
 #
 #     License: GNU Affero General Public License v3.0 (AGPL-3.0)
@@ -56,7 +56,7 @@ loginButtonText = "INICIAR SESSIÓ"
 loginNeedAccountLink = "https://puf.visoftware.dev"
 loginNeedAccountText = "Necessites un compte?"
 loginPasswordDisclaimer1 = "La teva contrasenya s'envia directament al servidor de VI Software i mai es guarda."
-loginPasswordDisclaimer2 = "&copy 2026 VI Software i col·laboradors. Tots els drets reservats."
+loginPasswordDisclaimer2 = "&copy 2023-2027 VI Software i col·laboradors. Tots els drets reservats."
 
 [ejs.loginOptions]
 loginOptionsTitle = "Opcions d'inici de sessió"
